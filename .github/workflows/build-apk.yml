@@ -1,0 +1,22 @@
+name: Build APK
+on: workflow_dispatch
+env:
+  RUSTC_WRAPPER: ''
+  CARGO_BUILD_JOBS: '2'
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-nightly
+      - uses: ./.github/actions/android-toolchain
+      - run: ./gradlew :app:assembleNightly -PrustTargets=arm64-v8a -q
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nori-apk
+          path: android/app/build/outputs/apk/nightly/*.apk
