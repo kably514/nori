@@ -497,11 +497,55 @@ class ArtistsViewModel(app: Application) : NoriViewModel(app) {
     val artists: StateFlow<Load<List<Artist>>> = nori.library.artists().asLoad()
 }
 
+/**
+ * The orders of the playlists list. [DEFAULT] is the order the source gives them in; [ADDED] is by when each
+ * was made, newest first (picked again, oldest first); [NAME] is A to Z (picked again, Z to A).
+ * [descending] is the way an order runs before it is turned around.
+ */
+enum class PlaylistSort(val key: String, val descending: Boolean) {
+    DEFAULT("default", false), ADDED("added", true), NAME("name", false);
+
+    companion object {
+        fun of(key: String?): PlaylistSort = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+/** [list] in [sort]'s order, turned around when [reversed]. A playlist with no date keeps its place among the others. */
+fun sortedPlaylists(list: List<Playlist>, sort: PlaylistSort, reversed: Boolean): List<Playlist> {
+    val ordered = when (sort) {
+        PlaylistSort.DEFAULT -> list
+        // The dates are ISO 8601 times, which sort as text; a stable sort keeps the source's order for equal ones.
+        PlaylistSort.ADDED -> list.sortedByDescending { it.created.orEmpty() }
+        PlaylistSort.NAME -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }
+    return if (reversed) ordered.asReversed() else ordered
+}
+
 class PlaylistsViewModel(app: Application) : NoriViewModel(app) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val playlists: StateFlow<Load<List<Playlist>>> = nori.library.playlistsVersion.flatMapLatest { nori.library.playlists() }.asLoad()
 
+    // The order it was left in is kept with the other lists' (the settings' list preferences).
+    private val _sort = MutableStateFlow(PlaylistSort.of(nori.settings.value.listPrefs[SORT_KEY]))
+    val sort: StateFlow<PlaylistSort> = _sort
+    private val _reversed = MutableStateFlow(nori.settings.value.listPrefs[REVERSED_KEY] == "true")
+    /** The order runs against its own way (picked again). */
+    val reversed: StateFlow<Boolean> = _reversed
+
+    /** Order [s] tapped: another order in its own way, the same one turned around. */
+    fun pick(s: PlaylistSort) {
+        val turned = if (s == _sort.value) !_reversed.value else false
+        _sort.value = s
+        _reversed.value = turned
+        nori.settings.update { it.copy(listPrefs = it.listPrefs + (SORT_KEY to s.key) + (REVERSED_KEY to turned.toString())) }
+    }
+
     fun create(name: String) = viewModelScope.launch { runCatching { nori.library.createPlaylist(name, emptyList()) } }
+
+    private companion object {
+        const val SORT_KEY = "playlists.sort"
+        const val REVERSED_KEY = "playlists.reversed"
+    }
 }
 
 class StarredViewModel(app: Application) : NoriViewModel(app) {

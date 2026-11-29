@@ -463,10 +463,15 @@ private fun Playlists(actions: ActionsViewModel, vm: PlaylistsViewModel = viewMo
             if (imports) GroupRow(say.importPlaylistFile, { pickM3u.launch(arrayOf("*/*")) }, icon = Iconoir.Download, divider = false)
         }
     }
-    LoadBox(load, sketch = { PageSketch(dev.nori.music.ffi.library.Reading.PLAYLISTS) { tools() } }) { playlists ->
+    val sort by vm.sort.collectAsStateWithLifecycle()
+    val reversed by vm.reversed.collectAsStateWithLifecycle()
+    LoadBox(load, sketch = { PageSketch(dev.nori.music.ffi.library.Reading.PLAYLISTS) { tools() } }) { listed ->
+        val playlists = remember(listed, sort, reversed) { dev.nori.music.app.vm.sortedPlaylists(listed, sort, reversed) }
         val scroll = rememberLazyListState()
         LazyColumn(Modifier.fadesUnderTitle(scroll), scroll, contentPadding = PaddingValues(bottom = LocalChromeInset.current)) {
             item { tools() }
+            // The order of the list, and which way it runs: tapping the chosen one again turns it around.
+            if (playlists.size > 1) item { PlaylistBar(vm) }
             if (playlists.isEmpty()) item { EmptyNote(Note.NO_PLAYLISTS) }
             items(playlists, key = { it.rowKey }) { p ->
                 val cardMenu = LocalCardMenu.current
@@ -480,6 +485,29 @@ private fun Playlists(actions: ActionsViewModel, vm: PlaylistsViewModel = viewMo
             }
         }
     }
+}
+
+/** The playlists' orders in a [ListBar]: as the source gives them, by when each was added, or by name. */
+@Composable
+private fun PlaylistBar(vm: PlaylistsViewModel) {
+    val sort by vm.sort.collectAsStateWithLifecycle()
+    val reversed by vm.reversed.collectAsStateWithLifecycle()
+    val sorts = remember { dev.nori.music.app.vm.PlaylistSort.entries }
+    val names = listOf(
+        say.sortDefault,
+        say.albumSort(dev.nori.music.ffi.library.AlbumSort.NEWEST),
+        say.albumSort(dev.nori.music.ffi.library.AlbumSort.BY_NAME),
+    )
+    // "Added" runs newest first and the rest from the start; the chosen order again turns that around.
+    val direction = when {
+        sort == dev.nori.music.app.vm.PlaylistSort.DEFAULT && !reversed -> SortDirection.SHUFFLED // no arrow: the source's own order
+        sort.descending != reversed -> SortDirection.DESCENDING
+        else -> SortDirection.ASCENDING
+    }
+    ListBar(
+        names, sort.ordinal, direction, { vm.pick(sorts[it]) },
+        favorites = null, onFavorites = {}, shuffle = null,
+    )
 }
 
 @Composable

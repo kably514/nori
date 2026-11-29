@@ -255,6 +255,7 @@ class Say(private val r: Resources) {
     val removeRule: String = r.getString(R.string.remove_rule)
     val addRule: String = r.getString(R.string.add_rule)
     val sortBy: String = r.getString(R.string.sort_by)
+    val sortDefault: String = r.getString(R.string.sort_default)
     val rules: String = r.getString(R.string.smart_rules)
     val order: String = r.getString(R.string.smart_order)
     val descending: String = r.getString(R.string.descending)
