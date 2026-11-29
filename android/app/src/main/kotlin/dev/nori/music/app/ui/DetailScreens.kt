@@ -44,6 +44,7 @@ import dev.nori.music.app.vm.GenreViewModel
 import dev.nori.music.app.vm.Load
 import dev.nori.music.app.vm.PlaylistViewModel
 import dev.nori.music.app.vm.SettingsViewModel
+import dev.nori.music.app.vm.turnedAround
 import dev.nori.music.ffi.model.Album
 import dev.nori.music.ffi.library.AlbumDetail
 import dev.nori.music.ffi.library.DownloadAct
@@ -504,10 +505,18 @@ private fun PlaylistPage(
         val count = detail?.songs?.size ?: playlist.songCount.toInt()
         if (count > 0) say.listCaption(count, detail?.seconds?.toLong() ?: playlist.duration.toLong()) else ""
     }
-    val shown = rememberMatching(detail?.songs.orEmpty(), filter)
+    // The songs as the page lists them (the playlist's own order, or the newest added first); [places] is
+    // each one's place in the playlist, which an edit of its row is about.
+    val sort by vm.songSort.collectAsStateWithLifecycle()
+    val reversed by vm.songsReversed.collectAsStateWithLifecycle()
+    val songs = detail?.songs.orEmpty()
+    val places = remember(songs.size, sort, reversed) { dev.nori.music.app.vm.playlistSongPlaces(songs.size, sort, reversed) }
+    val turned = dev.nori.music.app.vm.playlistSongsNewestFirst(sort, reversed)
+    val ordered = remember(songs, places) { places.map { songs[it] } }
+    val shown = rememberMatching(ordered, filter)
     val from = rememberOrigin(OriginKind.PLAYLIST, id)
-    val whole = rememberPageWhole(detail?.songs.orEmpty(), list.downloaded)
-    val keys = rememberRowKeys(detail?.songs.orEmpty())
+    val whole = rememberPageWhole(ordered, list.downloaded)
+    val keys = rememberRowKeys(ordered)
     val cardMenu = LocalCardMenu.current
     HeroPage(
         coverUrl = vm.cover(playlist.coverArt, CoverSize.FULL),
@@ -516,8 +525,8 @@ private fun PlaylistPage(
         onLongPress = { cardMenu(dev.nori.music.app.vm.CardItem.OfPlaylist(playlist)) },
         title = playlist.name,
         subtitle = remember(playlist.comment, prefs.playlistNotes) { dev.nori.music.ffi.library.playlistDescription(playlist.comment, prefs.playlistNotes) },
-        onPlay = detail?.let { d -> { actions.play(d.songs, from = from) } },
-        onShuffle = detail?.let { d -> { actions.shuffle(d.songs, from) } },
+        onPlay = detail?.let { { actions.play(ordered, from = from) } },
+        onShuffle = detail?.let { { actions.shuffle(ordered, from) } },
         awaitingPlay = detail == null && failed == null,
         // Its own queue only: a song it shares with another playlist playing from there leaves it alone.
         queue = rememberPageQueue(from, detail?.queue),
@@ -528,17 +537,20 @@ private fun PlaylistPage(
         },
         headLabel = head,
         headActions = {
-            PageActionGlyphs(PageKind.Playlist, detail?.songs.orEmpty(), list.downloaded, actions, playlistId = id)
+            PageActionGlyphs(PageKind.Playlist, ordered, list.downloaded, actions, playlistId = id)
         },
     ) {
         when {
             detail != null -> {
+                if (detail.songs.size > 1) item(key = "order", contentType = "order") { Box(Modifier.arriving(arrival)) { PlaylistSongsBar(vm) } }
                 item(key = "filter", contentType = "filter") { Box(Modifier.arriving(arrival)) { FilterField(detail.songs.size, filter, onFilter) } }
                 // A row each: a playlist of a thousand songs composes the dozen on screen, not all of them.
                 songRows(
-                    detail.songs, actions, list,
+                    ordered, actions, list,
                     cover = { vm.cover(it.coverArt, CoverSize.ROW) }, rows = shown, arrival = arrival, from = from,
-                    pageWhole = whole, edits = { at -> actions.rowEdits(playlist, detail.songs, at) }, keys = keys,
+                    pageWhole = whole, keys = keys,
+                    // An edit is about the song's place in the playlist, not on the page: a list turned around reads its moves turned too.
+                    edits = { at -> actions.rowEdits(playlist, detail.songs, places[at])?.let { if (turned) it.turnedAround() else it } },
                 )
                 if (detail.filling) item(key = "filling", contentType = "filling") { MoreSongsComing(Modifier.animateItem()) }
             }

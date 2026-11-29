@@ -510,6 +510,22 @@ private fun PlaylistBar(vm: PlaylistsViewModel) {
     )
 }
 
+/** The order of the songs inside a playlist, as its page lists them: the playlist's own, or the newest added first. */
+@Composable
+internal fun PlaylistSongsBar(vm: dev.nori.music.app.vm.PlaylistViewModel) {
+    val sort by vm.songSort.collectAsStateWithLifecycle()
+    val reversed by vm.songsReversed.collectAsStateWithLifecycle()
+    val sorts = remember { dev.nori.music.app.vm.PlaylistSongSort.entries }
+    val names = listOf(say.sortDefault, say.albumSort(dev.nori.music.ffi.library.AlbumSort.NEWEST))
+    val newestFirst = dev.nori.music.app.vm.playlistSongsNewestFirst(sort, reversed)
+    val direction = when {
+        sort == dev.nori.music.app.vm.PlaylistSongSort.DEFAULT && !reversed -> SortDirection.SHUFFLED // no arrow: the playlist's own order
+        newestFirst -> SortDirection.DESCENDING
+        else -> SortDirection.ASCENDING
+    }
+    ListBar(names, sort.ordinal, direction, { vm.pickSongSort(sorts[it]) }, favorites = null, onFavorites = {}, shuffle = null)
+}
+
 @Composable
 private fun Favourites(actions: ActionsViewModel, vm: StarredViewModel = viewModel()) {
     val load by vm.starred.collectAsStateWithLifecycle()

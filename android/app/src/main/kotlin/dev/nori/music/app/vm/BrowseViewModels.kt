@@ -521,6 +521,42 @@ fun sortedPlaylists(list: List<Playlist>, sort: PlaylistSort, reversed: Boolean)
     return if (reversed) ordered.asReversed() else ordered
 }
 
+/**
+ * The orders of the songs inside a playlist. A playlist keeps its songs in the order they were added (a new
+ * one goes to its end), so [DEFAULT] is that order, oldest first, and [ADDED] lists the newest first
+ * (picked again, the oldest first).
+ */
+enum class PlaylistSongSort(val key: String) {
+    DEFAULT("default"), ADDED("added");
+
+    companion object {
+        fun of(key: String?): PlaylistSongSort = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+/** Whether a playlist's songs are listed from its last place to its first. */
+fun playlistSongsNewestFirst(sort: PlaylistSongSort, reversed: Boolean): Boolean = (sort == PlaylistSongSort.ADDED) != reversed
+
+/** The places of a playlist of [size] songs, in the order its page lists them. */
+fun playlistSongPlaces(size: Int, sort: PlaylistSongSort, reversed: Boolean): List<Int> =
+    if (playlistSongsNewestFirst(sort, reversed)) (size - 1 downTo 0).toList() else (0 until size).toList()
+
+/**
+ * A row's changes as they read in a list turned around: what moves a song up the page moves it down the
+ * playlist, so the two moves swap places, and the menu keeps its order (up, down, remove).
+ */
+fun RowEdits.turnedAround(): RowEdits {
+    fun flip(e: dev.nori.music.ffi.library.PlaylistEdit) = when (e) {
+        dev.nori.music.ffi.library.PlaylistEdit.MOVE_UP -> dev.nori.music.ffi.library.PlaylistEdit.MOVE_DOWN
+        dev.nori.music.ffi.library.PlaylistEdit.MOVE_DOWN -> dev.nori.music.ffi.library.PlaylistEdit.MOVE_UP
+        dev.nori.music.ffi.library.PlaylistEdit.REMOVE -> dev.nori.music.ffi.library.PlaylistEdit.REMOVE
+    }
+    return RowEdits(edits.map(::flip).sortedBy { it.ordinal }) { apply(flip(it)) }
+}
+
+private const val SONG_SORT_KEY = "playlist.songs.sort"
+private const val SONGS_REVERSED_KEY = "playlist.songs.reversed"
+
 class PlaylistsViewModel(app: Application) : NoriViewModel(app) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val playlists: StateFlow<Load<List<Playlist>>> = nori.library.playlistsVersion.flatMapLatest { nori.library.playlists() }.asLoad()
@@ -623,6 +659,21 @@ class PlaylistViewModel(app: Application) : NoriViewModel(app) {
     /** The playlist shown: its id, and where it is kept. */
     private val shown = MutableStateFlow<Pair<String, dev.nori.music.ffi.PlaylistAt>?>(null)
     fun open(id: String, at: dev.nori.music.ffi.PlaylistAt) { shown.value = id to at }
+
+    // How the songs of a playlist are listed, one choice for every playlist, kept with the other lists' choices.
+    private val _songSort = MutableStateFlow(PlaylistSongSort.of(nori.settings.value.listPrefs[SONG_SORT_KEY]))
+    val songSort: StateFlow<PlaylistSongSort> = _songSort
+    private val _songsReversed = MutableStateFlow(nori.settings.value.listPrefs[SONGS_REVERSED_KEY] == "true")
+    /** The order runs against its own way (picked again). */
+    val songsReversed: StateFlow<Boolean> = _songsReversed
+
+    /** Order [s] tapped: another order in its own way, the same one turned around. */
+    fun pickSongSort(s: PlaylistSongSort) {
+        val turned = if (s == _songSort.value) !_songsReversed.value else false
+        _songSort.value = s
+        _songsReversed.value = turned
+        nori.settings.update { it.copy(listPrefs = it.listPrefs + (SONG_SORT_KEY to s.key) + (SONGS_REVERSED_KEY to turned.toString())) }
+    }
 
     /** Read again after a playlist changed here (renamed, a song moved or taken out). */
     val ui: StateFlow<Load<PlaylistDetail>> by lazy {

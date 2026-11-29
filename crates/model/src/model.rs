@@ -493,11 +493,6 @@ pub struct Playlist {
     #[serde(skip)]
     #[cfg_attr(feature = "ffi", uniffi(default))]
     pub source_marked: bool,
-    /// When the server made it (Subsonic `created`, an ISO 8601 time, so it sorts as text); None
-    /// where a source gives no such date. Lets the playlists list be ordered by when each was added.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ffi", uniffi(default))]
-    pub created: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
